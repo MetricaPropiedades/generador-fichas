@@ -2007,7 +2007,7 @@ async function _exportPDF(){
    Cada PDF que se descarga se sube solo (sin preguntar) a Google Drive, a través de un programita de Google
    (fichas-guardadas/Codigo-Google.gs). Una ficha por dirección: si se vuelve a descargar, reemplaza a la anterior.
    El botón "Guardadas" lista las de todo el equipo y las abre para seguir editando (el PDF trae los datos adentro). */
-const GUARDADAS_URL='https://script.google.com/a/macros/metricapropiedades.com/s/AKfycby4ha7YHxkRJ63WcXEfn2P_yW4dCmkUQdHIOkppPcUW4xWJUtF1w_3IDnBNYAUQ8Cbg/exec';
+const GUARDADAS_URL='https://script.google.com/macros/s/AKfycby4ha7YHxkRJ63WcXEfn2P_yW4dCmkUQdHIOkppPcUW4xWJUtF1w_3IDnBNYAUQ8Cbg/exec';
 const GUARDADAS_CLAVE='metrica-fichas-2026';
 let _guardadas=[],_gdFiltro='';
 function claveDir(s){
@@ -2020,25 +2020,35 @@ function claveFicha(){
   const dirs=locals.map(l=>claveDir(l.address)+(tipoInmueble==='depto'&&l.piso?' '+claveDir(l.piso):'')).filter(Boolean).sort();
   return [tipoInmueble,tipoOperacion.toLowerCase(),...dirs].join('|').slice(0,400);
 }
-async function llamarGuardadas(q){
-  const r=await fetch(GUARDADAS_URL,{method:'POST',body:JSON.stringify({...q,clave:GUARDADAS_CLAVE})});
-  const j=await r.json();
-  if(!j.ok)throw new Error(j.error||'Error del servidor');
-  return j;
+async function llamarGuardadas(q,intentos){
+  /* si falla (red, Google ocupado), se reintenta solo un par de veces antes de avisar */
+  for(let k=1;;k++){
+    try{
+      const r=await fetch(GUARDADAS_URL,{method:'POST',body:JSON.stringify({...q,clave:GUARDADAS_CLAVE})});
+      const j=await r.json();
+      if(!j.ok)throw new Error(j.error||'Error del servidor');
+      return j;
+    }catch(e){if(k>=(intentos||1))throw e;await new Promise(ok=>setTimeout(ok,3000*k));}
+  }
 }
+/* mientras se sube la copia, si se cierra o recarga la página el navegador pregunta antes (si no, la copia se pierde) */
+let _subiendo=0;
+window.addEventListener('beforeunload',e=>{if(_subiendo>0){e.preventDefault();e.returnValue='';}});
 function aBase64(bytes){
   return new Promise((ok,mal)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=mal;fr.readAsDataURL(new Blob([bytes]));});
 }
 async function subirCopia(bytes){
   if(!GUARDADAS_URL||!locals.some(l=>l.address))return;
   const st=document.getElementById('gd-status');
-  st.className='';st.textContent='Guardando copia en Fichas guardadas…';
+  st.className='';st.textContent='Guardando copia en Fichas guardadas… (no cierres la página)';
+  _subiendo++;
   try{
     const j=await llamarGuardadas({accion:'guardar',tipo:tipoInmueble,operacion:tipoOperacion,id:claveFicha(),
-      titulo:locals.map(l=>l.address).filter(Boolean).join(' · '),nombre:nombreArchivo(),pdf:await aBase64(bytes)});
+      titulo:locals.map(l=>l.address).filter(Boolean).join(' · '),nombre:nombreArchivo(),pdf:await aBase64(bytes)},3);
     const h=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
     st.textContent=(j.reemplazada?'✓ Ficha actualizada en Guardadas · ':'✓ Ficha agregada a Guardadas · ')+h;
   }catch(e){console.warn('No se pudo guardar la copia',e);st.className='mal';st.textContent='⚠ No se pudo guardar la copia en Fichas guardadas (el PDF sí se descargó).';}
+  finally{_subiendo--;}
 }
 async function abrirGuardadas(){
   document.getElementById('guardadas-modal').hidden=false;

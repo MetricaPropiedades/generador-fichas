@@ -10,7 +10,7 @@
                          abrir: async blob => {...} });
      Guardadas.subir(bytes, {tipo, operacion, id, titulo, nombre});   // después de descargar el PDF          */
 (function () {
-  const URL_GS = 'https://script.google.com/a/macros/metricapropiedades.com/s/AKfycby4ha7YHxkRJ63WcXEfn2P_yW4dCmkUQdHIOkppPcUW4xWJUtF1w_3IDnBNYAUQ8Cbg/exec';
+  const URL_GS = 'https://script.google.com/macros/s/AKfycby4ha7YHxkRJ63WcXEfn2P_yW4dCmkUQdHIOkppPcUW4xWJUtF1w_3IDnBNYAUQ8Cbg/exec';
   const CLAVE = 'metrica-fichas-2026';
   let cfg = {}, lista = [], modal, toast, toastTimer;
 
@@ -20,12 +20,20 @@
     .replace(/\bavenida\b/g, 'av').replace(/\bav\./g, 'av').replace(/\bcalle\b/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim();
 
-  async function llamar(q) {
-    const r = await fetch(URL_GS, { method: 'POST', body: JSON.stringify({ ...q, clave: CLAVE }) });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'Error del servidor');
-    return j;
+  async function llamar(q, intentos) {
+    /* si falla (red, Google ocupado), se reintenta solo un par de veces antes de avisar */
+    for (let k = 1; ; k++) {
+      try {
+        const r = await fetch(URL_GS, { method: 'POST', body: JSON.stringify({ ...q, clave: CLAVE }) });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Error del servidor');
+        return j;
+      } catch (e) { if (k >= (intentos || 1)) throw e; await new Promise(ok => setTimeout(ok, 3000 * k)); }
+    }
   }
+  /* mientras se sube la copia, si se cierra o recarga la página el navegador pregunta antes (si no, la copia se pierde) */
+  let subiendo = 0;
+  window.addEventListener('beforeunload', e => { if (subiendo > 0) { e.preventDefault(); e.returnValue = ''; } });
   const aBase64 = bytes => new Promise((ok, mal) => {
     const fr = new FileReader();
     fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = mal;
@@ -151,15 +159,16 @@
     /* después de descargar el PDF: sube una copia (sin preguntar). Si no hay dirección, no se guarda. */
     async subir(bytes, d) {
       if (!d.id || !d.titulo) return;
-      aviso('Guardando copia en Guardadas…');
+      aviso('Guardando copia en Guardadas… (no cierres la página)');
+      subiendo++;
       try {
-        const j = await llamar({ accion: 'guardar', tipo: d.tipo, operacion: d.operacion || '', id: d.id, titulo: d.titulo, nombre: d.nombre, mime: d.mime || 'application/pdf', pdf: await aBase64(bytes) });
+        const j = await llamar({ accion: 'guardar', tipo: d.tipo, operacion: d.operacion || '', id: d.id, titulo: d.titulo, nombre: d.nombre, mime: d.mime || 'application/pdf', pdf: await aBase64(bytes) }, 3);
         const h = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
         aviso((j.reemplazada ? '✓ Actualizada en Guardadas · ' : '✓ Agregada a Guardadas · ') + h);
       } catch (e) {
         console.warn('No se pudo guardar la copia', e);
         aviso('⚠ No se pudo guardar la copia en Guardadas (el PDF sí se descargó). Tocá para cerrar.', true);
-      }
+      } finally { subiendo--; }
     }
   };
 })();
