@@ -1732,6 +1732,14 @@ async function textoDelPdf(bytes,avisar){
   await cargarScript(LIB_PDFJS);await cargarScript(LIB_OCR);
   pdfjsLib.GlobalWorkerOptions.workerSrc=LIB_PDFJS_WORKER;
   const doc=await pdfjsLib.getDocument({data:bytes}).promise;
+  /* si el PDF tiene texto de verdad (ej. la ficha de la app de búsquedas, impresa desde el navegador) se usa ese:
+     es más rápido y exacto que el OCR. El OCR queda para escaneos e imágenes. */
+  let directo='';
+  for(let i=1;i<=doc.numPages;i++){
+    const tc=await (await doc.getPage(i)).getTextContent();
+    directo+=tc.items.map(it=>it.str+(it.hasEOL?'\n':'')).join('')+'\n';
+  }
+  if(directo.replace(/\s/g,'').length>150)return directo;
   const worker=await Tesseract.createWorker('spa');
   let texto='';
   try{
@@ -1748,6 +1756,8 @@ async function textoDelPdf(bytes,avisar){
 /* Pasa el texto de la ficha a los campos del generador. Está pensado para el formato de Tokko
    ("Etiqueta: valor", título con la dirección, "Argentina | Capital Federal | Barrio") y lo que no reconoce lo deja vacío. */
 function datosDeTextoPdf(t){
+  /* títulos con las letras separadas ("D E S C R I P C I Ó N", "A L Q U I L E R") se juntan */
+  t=t.replace(/(?:^|(?<=\s))(?:[A-ZÁÉÍÓÚÑÜ] ){3,}[A-ZÁÉÍÓÚÑÜ](?=\s|$)/g,m=>m.replace(/ /g,''));
   const d={}, limpio=t.replace(/[ \t]+/g,' ');
   const lineas=limpio.split('\n').map(s=>s.trim()).filter(Boolean);
   const numero=s=>{const m=String(s||'').match(/\d+(?:[.,]\d+)?/);return m?m[0].replace(',','.'):'';};
@@ -1767,6 +1777,18 @@ function datosDeTextoPdf(t){
       dir+=', '+(/capital federal|caba|ciudad aut/i.test(prov)?barrio+', CABA':barrio);
     }
     d.address=dir;
+  }
+  /* ficha de la app de búsquedas: calle y altura en los primeros renglones y debajo "Barrio, CABA" */
+  if(!d.address){
+    const calle=/^(?:av(?:enida|\.)?\s+)?[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ.'° ]{2,60}?\s\d{1,5}\b/i;
+    const nada=/@|\+\d|mat\.|matr[ií]cula|cucicba|cmcpsi|usd|u\$s|\$|m²|m2|tel[eé]?f|whats|p[aá]gina/i;
+    const i=lineas.slice(0,12).findIndex(s=>calle.test(s)&&!nada.test(s)&&s.length<80);
+    if(i>=0){
+      let dir=lineas[i].replace(/\s+al\s+(?=\d)/i,' ');
+      const sig=lineas[i+1]||'';
+      if(/^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .]{3,40},\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .]{2,40}$/.test(sig))dir+=', '+sig;
+      d.address=dir;
+    }
   }
   /* precio: el primero que aparezca antes de los datos (el cartel ALQUILER/VENTA a veces el OCR no lo lee) */
   const cabecera=limpio.split(/\n(?:OPERACI[OÓ]N|INFORMACI[OÓ]N GENERAL|SUPERFICIES)/i)[0];
@@ -1789,6 +1811,17 @@ function datosDeTextoPdf(t){
   const ant=valor('Antig[uü]edad');if(ant)d.antiguedad=/estrenar/i.test(ant)?'A estrenar':(numero(ant)?numero(ant)+' años':'');
   const exp=valor('Expensas');if(exp&&numero(exp))d.expensas=exp.replace(/[^\d.,$USD ]/gi,'').trim();
   d.condicion=valor('Condici[oó]n')||valor('Estado');
+  /* fichas con el dato arriba de la etiqueta (app de búsquedas): "472 m²" / "CUBIERTA", "No posee" / "EXPENSAS" */
+  const arriba=et=>{const m=limpio.match(new RegExp('\\n\\s*([^\\n]{1,30})\\n\\s*'+et+'\\s*(?:\\n|$)','i'));return m?m[1].trim():'';};
+  if(!d.supCubierta)d.supCubierta=numero(arriba('CUBIERTA'));
+  if(!d.supTotal)d.supTotal=numero(arriba('SUPERFICIE\\s*\\n\\s*TOTAL'));
+  if(!d.supCubierta)d.supCubierta=d.supTotal;
+  if(!d.supDescubierta)d.supDescubierta=numero(arriba('DESCUBIERTA'));
+  if(!d.supTerreno)d.supTerreno=numero(arriba('TERRENO'));
+  if(!d.antiguedad){const a=arriba('ANTIG[UÜ]EDAD');if(a)d.antiguedad=/estrenar/i.test(a)?'A estrenar':(numero(a)?numero(a)+' años':'');}
+  if(!d.expensas){const e=arriba('EXPENSAS');if(e&&numero(e))d.expensas=e;}
+  /* plantas escritas en la descripción ("Planta Baja: 297 m2", "Subsuelo: 60 m2") */
+  d.supPB=sup('Planta\\s+baja');d.supSS=sup('Subsuelo');d.supEP=sup('Entrepiso');d.supPA=sup('(?:1er|Primer)\\s+piso')||sup('Planta\\s+alta');
   /* descripción: desde DESCRIPCION hasta el próximo título o hasta la primera línea que no es texto
      (las fotos de abajo el OCR las lee como letras sueltas) */
   const esTexto=s=>{const ok=(s.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]/g)||[]).length;return ok/s.length>=0.6&&/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{4,}/.test(s);};
@@ -1802,6 +1835,24 @@ function datosDeTextoPdf(t){
       desc.push(s.replace(/(\d)\s?m\?/g,'$1 m²'));
     }
     d.comentarios=desc.join('\n').replace(/\n{3,}/g,'\n\n').trim();
+  }
+  /* ficha de la app: la descripción va entre el teléfono del agente y "FICHA DE ALQUILER/VENTA" */
+  if(!d.comentarios){
+    const iAg=todas.findIndex(s=>/^AGENTE\s*A\s*CARGO\b/i.test(s));
+    if(iAg>=0){
+      const iTel=todas.findIndex((s,k)=>k>iAg&&/^\+?\d[\d\s-]{7,}$/.test(s));
+      const iFin=todas.findIndex((s,k)=>k>iTel&&/^FICHA\s*DE/i.test(s));
+      if(iTel>0){
+        /* el PDF corta los renglones por el ancho de la hoja: se vuelven a unir, salvo los "Etiqueta: valor" y los que terminan en punto */
+        const out=[];
+        for(const s of todas.slice(iTel+1,iFin>0?iFin:undefined)){
+          const prev=out[out.length-1];
+          if(s&&prev&&!/[.:;!?]$/.test(prev)&&!/^[^:]{1,25}:/.test(prev)&&!/^[^:]{1,25}:/.test(s))out[out.length-1]=prev+' '+s;
+          else out.push(s);
+        }
+        d.comentarios=out.join('\n').replace(/\n{3,}/g,'\n\n').trim();
+      }
+    }
   }
   /* planta baja: si el texto dice que es todo en PB, o no hay otras plantas, va la cubierta */
   if(d.supCubierta&&(/todo\s+(desarrollado\s+)?en\s+planta\s+baja/i.test(t)||d.plantas==='1'))d.supPB=d.supCubierta;
@@ -1820,7 +1871,7 @@ async function importarPdfAjeno(pdf,bytes){
     (tipoInmueble==='depto'
       ?['address','supCubierta','supSemi','supDescubierta','supTotal','currency','precio','comentarios','ambientes','dormitorios',
         'banos','toilettes','cocheras','antiguedad','expensas','condicion','orientacion','disposicion']
-      :['address','supCubierta','supPB','supDescubierta','supTerreno','frente','fondo','currency','precio','comentarios',
+      :['address','supCubierta','supPB','supSS','supEP','supPA','supDescubierta','supTerreno','frente','fondo','currency','precio','comentarios',
         'banos','toilettes','cocheras','antiguedad','expensas','condicion','plantas']).forEach(k=>{if(d[k])l[k]=d[k];});
     if(tipoInmueble==='depto'){const am=amenitiesDe(texto);if(am)l.amenities=am;rasgosDepto(l,texto);}
     if(tipoInmueble==='deposito'&&d.frente&&!l.frenteTerreno)l.frenteTerreno=d.frente;
