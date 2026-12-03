@@ -175,8 +175,8 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 .foto-principal .placeholder-slot{aspect-ratio:1/1;padding:0;margin:0;display:flex;align-items:center;justify-content:center;}
 /* el resto de las fotos: horizontales de a 2 por fila (4:3), verticales de a 3 (3:4) */
 .fotos-fila{display:flex;justify-content:flex-start;gap:2mm;margin-bottom:2mm;}
-.fotos-fila .ph-cover{flex:0 0 calc((100% - 2mm)/2);aspect-ratio:4/3;}
-.fotos-fila.v .ph-cover{flex:0 0 calc((100% - 4mm)/3);aspect-ratio:3/4;}
+.fotos-fila .ph-cover{flex:0 0 calc((100% - 2mm)/2);aspect-ratio:var(--fh,4/3);}
+.fotos-fila.v .ph-cover{flex:0 0 calc((100% - 4mm)/3);aspect-ratio:var(--fv,3/4);}
 .fotos-resto{margin-bottom:4mm;}
 .planos-title{font-family:'Big Shoulders Display',sans-serif;font-size:13pt;font-weight:800;color:#C8941A;text-transform:uppercase;letter-spacing:.06em;margin:5mm 0 3mm;border-bottom:1.5px solid #C8941A;padding-bottom:2mm;}
 .photo-thumb-wrap{cursor:grab;}
@@ -209,7 +209,7 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 #doc.fz .fz-principal{height:380px;margin-top:24px;aspect-ratio:auto;border-radius:0;}
 #doc.fz .fz-principal-vacia{height:380px;margin-top:24px;background:var(--fz-suave);display:flex;align-items:center;justify-content:center;color:#bbb;font-size:12px;}
 #doc.fz .fz-fotos{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
-#doc.fz .fz-fotos .ph-cover{height:240px;aspect-ratio:auto;border-radius:0;}
+#doc.fz .fz-fotos .ph-cover{height:var(--fzh,240px);aspect-ratio:auto;border-radius:0;}
 #doc.fz .datos-bloque{margin:24px 0 6px;border-top:1px solid var(--fz-line);border-bottom:1px solid var(--fz-line);}
 #doc.fz .datos-icono{display:grid;grid-template-columns:repeat(6,1fr);gap:20px 10px;padding:20px 0;}
 #doc.fz .dato-ico{text-align:center;}
@@ -253,6 +253,7 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 .imp-ayuda{font-size:10px;color:rgba(255,255,255,.35);margin-top:6px;}
 .sb-import.soltar{outline:2px dashed var(--gold);outline-offset:4px;border-radius:4px;}
 .save-status{font-size:10px;color:rgba(255,255,255,.35);min-height:12px;}
+#forma-fotos{margin-top:8px;}
 #gd-status{font-size:12px;font-weight:600;color:#8fd19e;margin-top:6px;}
 #gd-status:empty{display:none;}
 #gd-status.mal{color:#e88;}
@@ -360,6 +361,8 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
       <span class="bg-flecha">›</span>
     </button>
     <div id="gd-status"></div>
+    <div class="field" style="margin-top:8px"><label title="Vale para todas las fotos de la ficha, menos la principal">Tamaño de las fotos</label>
+      <div class="tog" id="forma-fotos"><button data-forma="A" onclick="cambiarFormaFotos('A')">Como antes</button><button data-forma="B" onclick="cambiarFormaFotos('B')">Más grande</button><button data-forma="C" onclick="cambiarFormaFotos('C')">Cuadrada</button></div></div>
     <div id="agente-box" hidden>
       <div class="sb-title">Agente a cargo</div>
       <div class="field"><select id="ag-sel" onchange="elegirAgente(this.value)"></select></div>
@@ -398,12 +401,13 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 </div>
 <div id="cropper-modal" style="display:none">
   <div class="modal-box">
-    <div id="crop-ayuda">Mové el recuadro para elegir qué parte de la foto se ve en la ficha. Agrandalo o achicalo desde las esquinas.</div>
+    <div id="crop-ayuda">Mové el recuadro para elegir qué parte se ve. Para ver más: agrandá el recuadro desde las esquinas, achicá la foto con la rueda del mouse (o pellizcando), o tocá «Ver foto entera». Lo que sobra queda gris.</div>
     <img id="cropper-img" src="" alt="">
     <div class="modal-btns">
       <button class="btn-sec" onclick="rotateCropper(-90)">↺ Rotar</button>
       <button class="btn-sec" onclick="rotateCropper(90)">↻ Rotar</button>
       <button class="btn-sec" onclick="closeCropper()">Cancelar</button>
+      <button class="btn-sec" id="btn-crop-entera" onclick="cropEntera()" title="La foto entra completa en el marco; lo que sobra queda gris">⤢ Ver foto entera</button>
       <button class="btn-add" onclick="applyCrop()">Aplicar recorte</button>
     </div>
   </div>
@@ -482,7 +486,7 @@ async function setInmueble(t){
   const parsed=await leerBorrador();
   if(parsed&&parsed.locals&&parsed.locals.length){applyState(parsed);}
   else{
-    locals=[];nextId=1;showMap=true;geoCoords={locals:[]};capturedMapImg=null;
+    locals=[];nextId=1;showMap=true;geoCoords={locals:[]};capturedMapImg=null;usarFormaFotos('B');
     actualizarUIInmueble();locals.push(defaultLocal());renderSidebar();renderPreview();
   }
 }
@@ -690,6 +694,7 @@ function openCropper(typeCode,localId,idx){const types=["photo","plano"];const t
   const cimg=document.getElementById('cropper-img');cimg.src=src;
   document.getElementById('cropper-modal').style.display='flex';
   document.getElementById('crop-ayuda').hidden=type!=='photo';
+  document.getElementById('btn-crop-entera').style.display=type==='photo'?'':'none';
   if(_cropper){_cropper.destroy();_cropper=null;}
   cimg.onload=()=>{_cropper=new Cropper(cimg,opcionesRecorte(cimg));};
 }
@@ -709,19 +714,68 @@ function rotateCropper(deg){
   img.src=rotated;
   img.onload=()=>{_cropper=new Cropper(img,opcionesRecorte(img));};
 }
+/* ── Tamaño de las fotos (como antes / más grande / cuadrada) y "Ver foto entera" ──
+   Vale para todas las fotos menos la principal. Las fichas viejas (sin el dato) se abren "como antes". */
+let FORMA_KEY='B',FORMA_H=5/4,FORMA_V=4/5;
+const FORMAS_FOTO={A:{h:4/3,v:3/4,fh:'4/3',fv:'3/4',fzh:'240px'},B:{h:5/4,v:4/5,fh:'5/4',fv:'4/5',fzh:'282px'},C:{h:1,v:1,fh:'1/1',fv:'1/1',fzh:'353px'}};
+const GRIS_FOTO='#EBEBEC';
+function cargarImg(src){return new Promise((ok,mal)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=mal;im.src=src;});}
+async function fotoEntera(src,forma){
+  const im=await cargarImg(src),W=1600,H=Math.round(W/forma),c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d');x.fillStyle=GRIS_FOTO;x.fillRect(0,0,W,H);
+  const k=Math.min(W/im.naturalWidth,H/im.naturalHeight),w=im.naturalWidth*k,h=im.naturalHeight*k;
+  x.drawImage(im,(W-w)/2,(H-h)/2,w,h);return{photo:c.toDataURL('image/jpeg',0.88),w:W,h:H};
+}
+async function recorteCentrado(src,forma){
+  const im=await cargarImg(src);let w=im.naturalWidth,h=im.naturalHeight;if(w/h>forma)w=h*forma;else h=w/forma;
+  const W=Math.min(1600,Math.round(w)),H=Math.round(W/forma),c=document.createElement('canvas');c.width=W;c.height=H;
+  c.getContext('2d').drawImage(im,(im.naturalWidth-w)/2,(im.naturalHeight-h)/2,w,h,0,0,W,H);return{photo:c.toDataURL('image/jpeg',0.88),w:W,h:H};
+}
+function usarFormaFotos(k){
+  const f=FORMAS_FOTO[k]||FORMAS_FOTO.A;FORMA_KEY=FORMAS_FOTO[k]?k:'A';FORMA_H=f.h;FORMA_V=f.v;
+  ['fh','fv','fzh'].forEach(v=>document.documentElement.style.setProperty('--'+v,f[v]));
+  document.querySelectorAll('#forma-fotos [data-forma]').forEach(b=>b.classList.toggle('on',b.dataset.forma===FORMA_KEY));
+}
+/* forma del marco de una foto (no principal) según su original: en deptos el alto es fijo y el ancho, media hoja */
+function formaDe(im){
+  if(tipoInmueble==='depto')return 353/parseFloat(FORMAS_FOTO[FORMA_KEY].fzh);
+  return im.naturalWidth/im.naturalHeight<0.95?FORMA_V:FORMA_H;
+}
+async function cambiarFormaFotos(k){
+  if(k===FORMA_KEY)return;
+  const hay=locals.some(l=>(l.photos||[]).length>1);
+  if(hay&&!confirm('Las fotos (menos la principal) se van a reacomodar centradas en el marco nuevo. Después podés tocar cada una para elegir qué parte se ve o verla entera. ¿Seguir?'))return;
+  usarFormaFotos(k);
+  for(const l of locals)for(const [i,p] of (l.photos||[]).entries()){
+    if(i===0||!(p.photoOrig||p.photo))continue;
+    const src=p.photoOrig||p.photo,f=formaDe(await cargarImg(src));
+    Object.assign(p,p.entera?await fotoEntera(src,f):await recorteCentrado(src,f));
+  }
+  locals.forEach(l=>renderPhotosSb(l.id));renderPreview();if(typeof autoSave==='function')autoSave();
+}
+async function cropEntera(){
+  if(!_cropper||_cropTarget.type!=='photo')return;
+  const forma=_cropper.options.aspectRatio,src=document.getElementById('cropper-img').src;
+  const l=locals.find(l=>l.id===_cropTarget.localId),p=l&&l.photos[_cropTarget.idx];
+  if(p&&forma>0)Object.assign(p,await fotoEntera(src,forma),{entera:true});
+  closeCropper();if(l){renderPhotosSb(l.id);renderPlanosSb(l.id);}renderPreview();autoSave();
+}
+usarFormaFotos('B');
+
 /* forma del recuadro: la del marco de esa foto en la hoja */
 function opcionesRecorte(img){
   const {type,idx}=_cropTarget;let r=NaN;
   if(type==='photo'){
     if(tipoInmueble==='depto')r=idx===0?718/380:353/240;
     else if(idx===0)r=1;
-    else r=(img.naturalWidth/img.naturalHeight)<0.95?3/4:4/3;   /* después de rotar puede pasar de horizontal a vertical */
+    else r=(img.naturalWidth/img.naturalHeight)<0.95?FORMA_V:FORMA_H;   /* después de rotar puede pasar de horizontal a vertical */
     const el=document.querySelector('#doc .ph-cover[data-l="'+_cropTarget.localId+'"][data-i="'+idx+'"]'),b=el&&el.getBoundingClientRect();
     if(b&&b.width>20&&b.height>20&&(tipoInmueble==='depto'||idx===0))r=b.width/b.height;
   }
   /* si el recuadro taparía casi toda la foto no se puede mover: arranca más chico, centrado, para poder correrlo */
   const f=img.naturalWidth/img.naturalHeight,llena=type==='photo'&&r>0&&Math.min(f,r)/Math.max(f,r)>0.9;
-  return Object.assign({},_cropOpts,{aspectRatio:r,autoCropArea:llena?0.8:1});
+  /* en las fotos el recuadro puede quedar más grande que la foto (lo que sobra sale gris) */
+  return Object.assign({},_cropOpts,{aspectRatio:r,autoCropArea:llena?0.8:1},type==='photo'?{viewMode:0}:{});
 }
 /* clic en una foto de la hoja: abre el encuadre de esa foto */
 document.addEventListener('click',e=>{
@@ -734,10 +788,10 @@ function closeCropper(){
 }
 function applyCrop(){
   if(!_cropper)return;
-  const canvas=_cropper.getCroppedCanvas({maxWidth:1920,maxHeight:1920});
+  const canvas=_cropper.getCroppedCanvas({maxWidth:1920,maxHeight:1920,fillColor:'#EBEBEC'});
   const cropped=canvas.toDataURL('image/jpeg',0.9);
   const l=locals.find(l=>l.id===_cropTarget.localId);if(!l){closeCropper();return;}
-  if(_cropTarget.type==='photo'){const p=l.photos[_cropTarget.idx];if(p){p.photo=cropped;p.w=canvas.width;p.h=canvas.height;}}
+  if(_cropTarget.type==='photo'){const p=l.photos[_cropTarget.idx];if(p){p.photo=cropped;p.w=canvas.width;p.h=canvas.height;p.entera=false;}}
   else if(_cropTarget.type==='plano'){if(l.planos[_cropTarget.idx])l.planos[_cropTarget.idx].plano=cropped;}
   
   closeCropper();
@@ -1560,7 +1614,7 @@ async function triggerMapGen(){
   initMapFromCache();autoSave();_mapRunning=false;
 }
 
-function getState(){return{version:1,tipoOperacion,tipoInmueble,agente:{...agente},locals:locals.map(l=>({...l})),map:{showMap,geoCoords,capturedMapImg}};}
+function getState(){return{version:1,tipoOperacion,tipoInmueble,agente:{...agente},locals:locals.map(l=>({...l})),map:{showMap,geoCoords,capturedMapImg},fotoForma:FORMA_KEY};}
 /* "Características" ya no existe: si una ficha guardada la tenía, el texto se suma al principio de Comentarios */
 function pasarCaracteristicas(l){
   const c=String(l.caracteristicas||'').trim();
@@ -1570,6 +1624,7 @@ function pasarCaracteristicas(l){
 }
 function applyState(state){
   if(!state)return;
+  usarFormaFotos(state.fotoForma||((state.locals||[]).length?'A':'B'));   /* nueva = más grande; vieja sin el dato = como antes */
   const ti=state.tipoInmueble||'local';
   if(ti!==tipoInmueble){autoSave();tipoInmueble=ti;}
   actualizarUIInmueble();
