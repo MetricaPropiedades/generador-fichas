@@ -158,6 +158,12 @@ body { font-family: 'Barlow', sans-serif; background: #4a4a4a; display: flex; he
 .gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
 .gallery-grid:empty { display: none; }
 .gallery-thumb img { width: 100%; height: auto; display: block; border-radius: 3px; }
+/* galería con marco: todas del mismo tamaño; la foto entra entera y lo que sobra queda gris (o llena el marco si se recortó) */
+.gallery-thumb.marco { aspect-ratio: var(--ga, 5/4); border-radius: 3px; background: #EBEBEC center/contain no-repeat; }
+#forma-fotos { margin: 6px 0 4px; display: flex; gap: 4px; }
+#forma-fotos button { flex: 1; padding: 6px 4px; border-radius: 4px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.05); color: rgba(255,255,255,.75); font: 600 9pt 'Barlow', sans-serif; cursor: pointer; }
+#forma-fotos button.on { background: var(--g); border-color: var(--g); color: #1c1c1c; }
+.field-hint { font-size: 8.5pt; line-height: 1.35; color: rgba(255,255,255,.45); margin-top: 2px; }
 
 /* DATOS (4 columnas, 1 fila) */
 .datos-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; }
@@ -324,6 +330,10 @@ body { font-family: 'Barlow', sans-serif; background: #4a4a4a; display: flex; he
     <input type="file" accept="image/*" multiple id="f-fotos-grid" onchange="loadGallery(this)">
   </label>
   <div class="sidebar-photos" id="sb-gallery"></div>
+  <div class="field"><label title="Cómo se ven las fotos de la galería (la principal no cambia)">Fotos de la galería</label>
+    <div class="tog" id="forma-fotos"><button data-forma="A" onclick="usarFormaFotos('A',true)">Como antes</button><button data-forma="B" onclick="usarFormaFotos('B',true)">Marco 5:4</button><button data-forma="C" onclick="usarFormaFotos('C',true)">Marco cuadrado</button></div>
+    <div class="field-hint">Con marco, todas quedan del mismo tamaño y cada foto se ve entera (lo que sobra, gris). Con ✂ podés llenar el marco eligiendo qué parte se ve.</div>
+  </div>
 
   <h2>Datos del negocio</h2>
   <div class="field"><label>Facturación mensual</label><input type="text" id="f-fact" value="N/A"></div>
@@ -679,8 +689,9 @@ function renderMain() {
 let _cropper = null;
 let _cropCb  = null;
 
-function openCrop(src, callback) {
+function openCrop(src, callback, forma) {
   _cropCb = callback;
+  const be = document.getElementById('btn-crop-entera'); if (be) be.style.display = forma ? '' : 'none';
   if (_cropper) { _cropper.destroy(); _cropper = null; }
   document.getElementById('crop-modal').style.display = 'flex';
   // Recrear el img para forzar onload aunque la URL ya esté cacheada
@@ -688,7 +699,8 @@ function openCrop(src, callback) {
   area.innerHTML = '<img id="crop-img">';
   const img = document.getElementById('crop-img');
   img.onload = () => {
-    _cropper = new Cropper(img, { viewMode: 1, autoCropArea: 1, rotatable: false, scalable: false });
+    _cropper = new Cropper(img, forma ? { viewMode: 0, autoCropArea: 1, rotatable: false, scalable: false, aspectRatio: forma }
+                                      : { viewMode: 1, autoCropArea: 1, rotatable: false, scalable: false });
   };
   img.src = src;
 }
@@ -699,9 +711,26 @@ function closeCrop() {
   _cropCb = null;
 }
 
+/* ── Fotos de la galería: como antes (sin marco) / marco 5:4 / marco cuadrado ──
+   Las fichas viejas (sin el dato) se abren como antes; las nuevas arrancan con marco 5:4. */
+let FORMA_KEY = 'B', FORMA_FOTO = 5/4;
+const FORMAS_FOTO = { A: { r: 0, ga: 'auto' }, B: { r: 5/4, ga: '5/4' }, C: { r: 1, ga: '1/1' } };
+function usarFormaFotos(k, delBoton) {
+  FORMA_KEY = FORMAS_FOTO[k] ? k : 'A'; FORMA_FOTO = FORMAS_FOTO[FORMA_KEY].r;
+  document.documentElement.style.setProperty('--ga', FORMAS_FOTO[FORMA_KEY].ga);
+  document.querySelectorAll('#forma-fotos [data-forma]').forEach(b => b.classList.toggle('on', b.dataset.forma === FORMA_KEY));
+  if (delBoton) { renderGallery(); if (typeof autoSave === 'function') autoSave(); }
+}
+/* «Ver foto entera»: vuelve a la foto original; con marco se ve completa y lo que sobra queda gris */
+function cropEntera() {
+  const src = document.getElementById('crop-img').src, cb = _cropCb;
+  closeCrop(); if (cb) cb(src);
+}
+usarFormaFotos('B');
+
 function confirmCrop() {
   if (!_cropper) return;
-  const result = _cropper.getCroppedCanvas({ maxWidth: 1920 }).toDataURL('image/jpeg', 0.85);
+  const result = _cropper.getCroppedCanvas({ maxWidth: 1920, fillColor: '#EBEBEC' }).toDataURL('image/jpeg', 0.85);
   const cb = _cropCb;
   closeCrop();
   if (cb) cb(result);
@@ -716,8 +745,9 @@ function renderGallery() {
   sb.innerHTML = '';
   galleryPhotos.forEach((src, i) => {
     const thumb = document.createElement('div');
-    thumb.className = 'gallery-thumb';
-    thumb.innerHTML = `<img src="${src}">`;
+    thumb.className = 'gallery-thumb' + (FORMA_KEY !== 'A' ? ' marco' : '');
+    if (FORMA_KEY !== 'A') thumb.style.backgroundImage = `url('${src}')`;   /* fondo, no <img>: así sale igual en el PDF */
+    else thumb.innerHTML = `<img src="${src}">`;
     grid.appendChild(thumb);
 
     const wrap = document.createElement('div');
@@ -728,7 +758,7 @@ function renderGallery() {
     const btn  = document.createElement('button'); btn.className = 'sp-del'; btn.textContent = '×'; btn.onclick = () => removeGallery(i);
     const crop = document.createElement('button'); crop.className = 'sp-crop'; crop.textContent = '✂'; crop.title = 'Recortar';
     const idx  = i;
-    crop.onclick = () => openCrop(galleryPhotosOriginal[idx] || galleryPhotos[idx], result => { galleryPhotos[idx] = result; renderGallery(); });
+    crop.onclick = () => openCrop(galleryPhotosOriginal[idx] || galleryPhotos[idx], result => { galleryPhotos[idx] = result; renderGallery(); }, FORMA_KEY !== 'A' ? FORMA_FOTO : 0);
     wrap.appendChild(img); wrap.appendChild(btn); wrap.appendChild(crop);
 
     wrap.addEventListener('dragstart', () => { dragSrc = i; wrap.style.opacity = '.4'; });
@@ -797,7 +827,7 @@ const SIMPLE_FIELDS = ['f-rubro','f-nombre','f-ubicacion','f-sup',
   'd-dir','d-venc','d-ajuste','h-com','h-pago','h-obs'];
 
 function getState() {
-  const state = { version: 2, timestamp: new Date().toISOString(), fields: {}, hlItems: [], mainPhoto, mainPhotoOriginal, galleryPhotos, galleryPhotosOriginal };
+  const state = { version: 2, timestamp: new Date().toISOString(), fields: {}, hlItems: [], mainPhoto, mainPhotoOriginal, galleryPhotos, galleryPhotosOriginal, fotoForma: FORMA_KEY };
   SIMPLE_FIELDS.forEach(id => { const el = document.getElementById(id); if (el) state.fields[id] = el.value; });
   state.precioCur  = document.getElementById('f-precio-cur').value;
   state.precioVal  = document.getElementById('f-precio-val').value;
@@ -902,6 +932,7 @@ function applyState(state) {
   mainPhotoOriginal = state.mainPhotoOriginal || state.mainPhoto || null;
   galleryPhotos = state.galleryPhotos || [];
   galleryPhotosOriginal = state.galleryPhotosOriginal || [...(state.galleryPhotos || [])];
+  usarFormaFotos(state.fotoForma || 'A');   /* fichas viejas: como antes */
   renderMain();
   renderGallery();
 }
@@ -1057,6 +1088,7 @@ try {
       <span>✂ Recortar foto</span>
       <div id="crop-actions">
         <button class="btn-crop-cancel" onclick="closeCrop()">Cancelar</button>
+        <button class="btn-crop-cancel" id="btn-crop-entera" style="display:none" onclick="cropEntera()" title="La foto se ve completa en el marco; lo que sobra queda gris">⤢ Ver foto entera</button>
         <button class="btn-crop-confirm" onclick="confirmCrop()">Confirmar</button>
       </div>
     </div>
