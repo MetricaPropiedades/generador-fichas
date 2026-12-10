@@ -1913,13 +1913,77 @@ function datosDeTextoPdf(t){
   if(d.supCubierta&&(/todo\s+(desarrollado\s+)?en\s+planta\s+baja/i.test(t)||d.plantas==='1'))d.supPB=d.supCubierta;
   return d;
 }
+/* ── Fichas viejas: la hoja entera es una sola imagen ──
+   Pasa con las fichas guardadas con "Imprimir → Guardar como PDF": adentro no hay fotos sueltas ni datos.
+   Si la única imagen del PDF tiene la forma de la hoja, se buscan en ella los bloques de foto (zonas grandes,
+   llenas de color y con textura; el texto, el fondo, los encabezados lisos y los planos claros quedan afuera)
+   y se recorta cada uno de la imagen original. Devuelve null si no es una hoja entera. */
+/* texto de una ficha hecha por Métrica ("Ficha de Venta de Local", renglones "Etiqueta  Valor"); null si no es una */
+function datosDeFichaMetrica(texto){
+  const lin=String(texto||'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const i0=lin.findIndex(s=>/^Ficha de (Venta|Alquiler) de (Local(?:es)?|Departamentos?|Dep[oó]sitos?)/i.test(s));
+  if(i0<0)return null;
+  const d={operacion:/Venta/i.test(lin[i0])?'Venta':'Alquiler'};
+  /* la dirección es el renglón siguiente; el ícono de ubicación el OCR lo lee como "9", "®"… */
+  const dir=(lin[i0+1]||'').replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+/,'').replace(/^\S{1,2}\s+(?=[A-ZÁÉÍÓÚÑ])/,'');
+  if(/\d/.test(dir)&&!/superficie|disponibilidad/i.test(dir))d.address=dir;
+  /* "1.470" es mil cuatrocientos setenta (punto de miles); "619,19" lleva coma decimal */
+  const num=v=>{const m=String(v).match(/\d[\d.,]*/);if(!m)return'';const s=m[0].replace(/[.,]$/,'');return /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)?s.replace(/\./g,''):s;};
+  const CAMPOS=[[/^Superficie Cubierta\b/i,'supCubierta',num],[/^Superficie PB\b|^Planta Baja\b/i,'supPB',num],
+    [/^Superficie PA\b|^1er Piso\b|^Primer Piso\b/i,'supPA',num],[/^Superficie Subsuelo\b|^Subsuelo\b/i,'supSS',num],
+    [/^Superficie Entrepiso\b|^Entrepiso\b/i,'supEP',num],[/^Superficie Descubierta\b/i,'supDescubierta',num],
+    [/^Terreno\b|^Superficie Terreno\b/i,'supTerreno',num],[/^Frente\b/i,'frente',num],[/^Fondo\b/i,'fondo',num],
+    [/^Disponibilidad\b/i,'disponibilidad',v=>v],[/^Posici[oó]n Relativa\b/i,'posicion',v=>v],
+    [/^Espacio A[eé]reo( Propio)?\b/i,'espAereo',v=>/^s[ií]/i.test(v)?'Sí':/^no/i.test(v)?'No':''],
+    [/^Expensas\b/i,'expensas',v=>v]];
+  for(const s of lin.slice(i0+2)){
+    if(/^(PLANOS|UBICACI[OÓ]N|FOTOS)\b/i.test(s))break;
+    const pr=s.match(/^Precio de (venta|alquiler)\s+(USD|U\$S|US\$|ARS|\$)?\s*([\d.,]+)/i);
+    if(pr){d.currency=/ARS|^\$/i.test(pr[2]||'')?'ARS':'USD';d.precio=pr[3];continue;}
+    for(const [re,k,f] of CAMPOS){const m=s.match(re);if(m&&!d[k]){const v=f(s.slice(m[0].length).replace(/^[\s:—-]+/,'').trim());if(v)d[k]=v;break;}}
+  }
+  return d;
+}
+async function fotosDeHojaEntera(bytes,ratioHoja){
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+  try{
+    const img=await new Promise((ok,mal)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=mal;i.src=url;});
+    const r=img.naturalWidth/img.naturalHeight;
+    if(!ratioHoja||Math.abs(r-ratioHoja)/ratioHoja>0.04)return null;
+    const AW=320,s=AW/img.naturalWidth,AH=Math.round(img.naturalHeight*s),C=4;
+    const c=document.createElement('canvas');c.width=AW;c.height=AH;const x=c.getContext('2d');x.drawImage(img,0,0,AW,AH);
+    const px=x.getImageData(0,0,AW,AH).data,cols=Math.floor(AW/C),rows=Math.floor(AH/C),busy=new Uint8Array(cols*rows);
+    for(let f=0;f<rows;f++)for(let q=0;q<cols;q++){let n=0,sum=0,sum2=0,nb=0;
+      for(let yy=f*C;yy<f*C+C;yy++)for(let xx=q*C;xx<q*C+C;xx++){const i=(yy*AW+xx)*4,R=px[i],G=px[i+1],B=px[i+2],L=.3*R+.59*G+.11*B,mx=Math.max(R,G,B),mn=Math.min(R,G,B),sat=mx?(mx-mn)/mx:0;
+        n++;sum+=L;sum2+=L*L;if(!(L>228&&sat<.14))nb++;}
+      const sd=Math.sqrt(Math.max(0,sum2/n-(sum/n)**2));busy[f*cols+q]=(sd>9&&nb/n>.6)?1:0;}
+    const b2=busy.slice();   /* se cierran huecos de una celda */
+    for(let f=1;f<rows-1;f++)for(let q=1;q<cols-1;q++){if(busy[f*cols+q])continue;let k=0;for(const[df,dq]of[[-1,0],[1,0],[0,-1],[0,1]])k+=busy[(f+df)*cols+q+dq];if(k>=3)b2[f*cols+q]=1;}
+    const lab=new Int32Array(cols*rows).fill(-1),cajas=[];
+    for(let i=0;i<cols*rows;i++){if(!b2[i]||lab[i]>=0)continue;const st=[i];lab[i]=cajas.length;let x0=1e9,y0=1e9,x1=-1,y1=-1,cnt=0;
+      while(st.length){const j=st.pop(),f=(j/cols)|0,q=j%cols;cnt++;if(q<x0)x0=q;if(q>x1)x1=q;if(f<y0)y0=f;if(f>y1)y1=f;
+        for(const[df,dq]of[[-1,0],[1,0],[0,-1],[0,1]]){const ff=f+df,qq=q+dq;if(ff<0||qq<0||ff>=rows||qq>=cols)continue;const k=ff*cols+qq;if(b2[k]&&lab[k]<0){lab[k]=cajas.length;st.push(k);}}}
+      cajas.push({x0,y0,x1,y1,cnt});}
+    const fotos=cajas.map(b=>({...b,w:b.x1-b.x0+1,h:b.y1-b.y0+1}))
+      .filter(b=>b.w>=cols*.2&&b.h>=10&&b.cnt/(b.w*b.h)>.6&&b.w/b.h<4&&b.h/b.w<3)
+      .sort((a,b)=>Math.abs(a.y0-b.y0)<4?a.x0-b.x0:a.y0-b.y0);
+    const out=[];
+    for(const b of fotos){
+      const f=1/s,sx=(b.x0+1)*C*f,sy=(b.y0+1)*C*f,sw=(b.w-2)*C*f,sh=(b.h-2)*C*f;   /* una celda adentro: sin bordes ni esquinas redondeadas */
+      const k=Math.min(1,1920/sw),cc=document.createElement('canvas');cc.width=Math.round(sw*k);cc.height=Math.round(sh*k);
+      cc.getContext('2d').drawImage(img,sx,sy,sw,sh,0,0,cc.width,cc.height);out.push(cc.toDataURL('image/jpeg',.88));
+    }
+    return out;
+  }finally{URL.revokeObjectURL(url);}
+}
 async function importarPdfAjeno(pdf,bytes){
   const btnEstado=document.getElementById('imp-estado');
   if(btnEstado)btnEstado.scrollIntoView({block:'nearest'});
   try{
     impEstado('<span class="rueda"></span>Abriendo el PDF…');
     const texto=await textoDelPdf(bytes.slice(),impEstado);
-    const d=datosDeTextoPdf(texto);
+    const d=datosDeTextoPdf(texto),dm=datosDeFichaMetrica(texto);
+    if(dm)Object.keys(dm).forEach(k=>{if(dm[k])d[k]=dm[k];});
     if(!d.address&&!d.supCubierta&&!d.precio)throw new Error('No se pudieron leer datos en este PDF (puede ser un escaneo o un formato distinto)');
     let l=locals[locals.length-1];
     if(!l||l.address||l.supCubierta||l.precio){l=defaultLocal();locals.push(l);}
@@ -1927,18 +1991,24 @@ async function importarPdfAjeno(pdf,bytes){
       ?['address','supCubierta','supSemi','supDescubierta','supTotal','currency','precio','comentarios','ambientes','dormitorios',
         'banos','toilettes','cocheras','antiguedad','expensas','condicion','orientacion','disposicion']
       :['address','supCubierta','supPB','supSS','supEP','supPA','supDescubierta','supTerreno','frente','fondo','currency','precio','comentarios',
-        'banos','toilettes','cocheras','antiguedad','expensas','condicion','plantas']).forEach(k=>{if(d[k])l[k]=d[k];});
+        'banos','toilettes','cocheras','antiguedad','expensas','condicion','plantas','disponibilidad','posicion','espAereo']).forEach(k=>{if(d[k])l[k]=d[k];});
     if(tipoInmueble==='depto'){const am=amenitiesDe(texto);if(am)l.amenities=am;rasgosDepto(l,texto);}
     if(tipoInmueble==='deposito'&&d.frente&&!l.frenteTerreno)l.frenteTerreno=d.frente;
     if(d.operacion&&d.operacion!==tipoOperacion)setTipo(d.operacion);
     const fotos=fotosDelPdf(pdf);
     impEstado('<span class="rueda"></span>Sacando las fotos del PDF…');
-    for(const f of fotos){
+    /* ficha vieja guardada como una sola imagen: se recortan las fotos de adentro de la hoja */
+    let hoja=null;
+    if(fotos.length===1){const pg=pdf.getPages()[0].getSize();try{hoja=await fotosDeHojaEntera(fotos[0],pg.width/pg.height);}catch(e){hoja=null;}}
+    if(hoja){for(const dato of hoja.slice(0,60))l.photos.push({photo:dato,photoOrig:dato});}
+    else for(const f of fotos){
       if(l.photos.length>=60)break;
       try{const dato=await jpgADato(f);if(dato)l.photos.push({photo:dato,photoOrig:dato});}catch(e){}
     }
     renderSidebar();renderPreview();autoSave();
-    impEstado('Listo: datos y '+l.photos.length+' fotos tomados del PDF. Revisá y corregí lo que haga falta.');
+    impEstado(hoja
+      ?'Era una ficha vieja guardada como una sola imagen: se tomaron los datos y se recortaron '+hoja.length+' fotos de la hoja. Revisá todo; el plano se agrega aparte con «Agregar plano». Si en la carpeta de la propiedad hay un archivo .json del generador, abrilo con 📂 Abrir PDF: trae la ficha exacta.'
+      :'Listo: datos y '+l.photos.length+' fotos tomados del PDF. Revisá y corregí lo que haga falta.');
   }catch(e){
     impEstado((e.message||'No se pudo leer el PDF')+'.',true);
   }
