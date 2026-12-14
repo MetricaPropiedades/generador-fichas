@@ -271,10 +271,7 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 .mapa-acc .btn-sec.on{background:var(--gold,#C8941A);border-color:var(--gold,#C8941A);color:#1c1c1c;}
 .mapa-acc .btn-sec:disabled{opacity:.35;cursor:default;}
 .save-status.mal{color:#e88;font-weight:600;}
-.tabs-inm{display:flex;gap:0;margin:-2px 0 10px;border-bottom:1px solid rgba(255,255,255,.1);}
-.tabs-inm button{flex:1;background:none;border:none;border-bottom:2px solid transparent;color:rgba(255,255,255,.45);font:inherit;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:7px 4px 8px;cursor:pointer;margin-bottom:-1px;}
-.tabs-inm button:hover{color:rgba(255,255,255,.75);}
-.tabs-inm button.on{color:var(--gold,#C8941A);border-bottom-color:var(--gold,#C8941A);}
+#sb-title-label{font-size:18px;margin-bottom:8px;}
 
 /* ── Celular: solo cambia en pantallas angostas; en la compu queda todo igual ── */
 #mob-bar{display:none;}
@@ -289,7 +286,7 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
   #mob-bar button.on{background:var(--gold);color:#1a1a1a;border-color:var(--gold);}
   .sb-header{padding:16px 14px 14px;}
   .sb-title{font-size:16px;}
-  .tabs-inm button{font-size:14px;padding:12px 4px 13px;}
+  #sb-title-label{font-size:20px;}
   .tog{gap:6px;}
   .tog button{font-size:15px;padding:11px 6px;border-radius:6px;}
   .sb-actions,.sb-extra-btns{gap:8px;}
@@ -338,12 +335,7 @@ body{font-family:'Inter',sans-serif;background:#111;display:flex;height:100vh;ov
 <body>
 <aside id="sidebar">
   <div class="sb-header">
-    <div class="tabs-inm">
-      <button id="tab-local" class="on" onclick="setInmueble('local')">Locales</button>
-      <button id="tab-depto" onclick="setInmueble('depto')">Departamentos</button>
-      <button id="tab-deposito" onclick="setInmueble('deposito')">Depósitos</button>
-    </div>
-    <div class="sb-title" id="sb-title-label">Ficha de Alquiler</div>
+    <div class="sb-title" id="sb-title-label">Ficha de Alquiler de Local</div>
     <div class="sb-actions">
       <button class="btn-add" id="btn-add-item" onclick="addLocal()">+ Agregar local</button>
     </div>
@@ -460,15 +452,13 @@ function defaultLocal(){
 }
 function setTipo(t){
   tipoOperacion=t;
-  document.getElementById('sb-title-label').textContent='Ficha de '+t;
   if(document.getElementById('btn-add-item'))actualizarUIInmueble();
   renderSidebar();renderPreview();autoSave();
 }
 function addLocal(){locals.push(defaultLocal());renderSidebar();renderPreview();}
 function actualizarUIInmueble(){
-  document.getElementById('tab-local').classList.toggle('on',tipoInmueble==='local');
-  document.getElementById('tab-depto').classList.toggle('on',tipoInmueble==='depto');
-  document.getElementById('tab-deposito').classList.toggle('on',tipoInmueble==='deposito');
+  /* arriba va solo de qué es la ficha (sin pestañas): el tipo se elige desde los cuadros de Métrica 360 (?tipo=) */
+  document.getElementById('sb-title-label').textContent='Ficha de '+tipoOperacion+' de '+NOMBRES[tipoInmueble].uno;
   document.getElementById('agente-box').hidden=tipoInmueble!=='depto';
   ['nombre','email','tel'].forEach(k=>{const i=document.getElementById('ag-'+k);if(i&&document.activeElement!==i)i.value=agente[k]||'';});
   const sel=document.getElementById('ag-sel'),ix=AGENTES.findIndex(a=>a.nombre===agente.nombre);
@@ -526,7 +516,7 @@ async function importarAviso(){
     if(!l||l.address||l.supCubierta||l.precio){l=defaultLocal();locals.push(l);}
     /* si es la primera propiedad de la ficha, la ficha toma la operación del aviso (alquiler o venta) */
     if(locals.length===1&&(d.operacion==='Alquiler'||d.operacion==='Venta')&&d.operacion!==tipoOperacion){
-      tipoOperacion=d.operacion;document.getElementById('sb-title-label').textContent='Ficha de '+tipoOperacion;
+      tipoOperacion=d.operacion;
       if(document.getElementById('btn-add-item'))actualizarUIInmueble();
     }
     const claves=tipoInmueble==='depto'
