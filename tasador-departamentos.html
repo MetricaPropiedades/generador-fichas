@@ -342,7 +342,7 @@ body.ver-interno .det-ap{display:block;}
   <h2>Propiedad Tasada</h2>
   <div class="imp-box">
     <div class="field-hint" style="color:rgba(255,255,255,.45)">Cargá los datos del inmueble desde un aviso o una ficha que ya exista (solo completa la propiedad tasada).</div>
-    <div class="field"><input type="text" id="s-imp-url" placeholder="Pegá el link: ZonaProp, Argenprop, Mercado Libre o ficha de Tokko" onkeydown="if(event.key==='Enter')importarSujetoLink()"></div>
+    <div class="field"><input type="text" id="s-imp-url" placeholder="Pegá el link: ZonaProp, Argenprop, Mercado Libre, Reciclaprop o ficha de Tokko" onkeydown="if(event.key==='Enter')importarSujetoLink()"></div>
     <div class="btn-row">
       <button class="btn btn-g" id="s-imp-btn" style="flex:1" onclick="importarSujetoLink()">Traer datos del aviso</button>
       <label class="btn btn-o" style="cursor:pointer;flex:1;text-align:center">📄 Cargar ficha PDF<input type="file" accept="application/pdf,.pdf" onchange="importarSujetoPdf(this)" style="display:none"></label>
@@ -867,7 +867,7 @@ function renderSidebar(){
 </div>
 <div class="sb-card-body">
   <div class="imp-box">
-    <div class="field"><input type="text" id="c-imp-url-${c.id}" placeholder="Link del aviso (ZonaProp, Argenprop, ML, Tokko)" onkeydown="if(event.key==='Enter')importarCompLink(${c.id})"></div>
+    <div class="field"><input type="text" id="c-imp-url-${c.id}" placeholder="Link del aviso (ZonaProp, Argenprop, ML, Reciclaprop, Tokko)" onkeydown="if(event.key==='Enter')importarCompLink(${c.id})"></div>
     <div class="btn-row">
       <button class="btn btn-g" style="flex:1" onclick="importarCompLink(${c.id})">Traer datos del aviso</button>
       <label class="btn btn-o" style="cursor:pointer;flex:1;text-align:center">📄 Ficha PDF<input type="file" accept="application/pdf,.pdf" onchange="importarCompPdf(this,${c.id})" style="display:none"></label>
@@ -891,6 +891,7 @@ function renderSidebar(){
         <option ${c.fuente==='ZonaProp'?'selected':''}>ZonaProp</option>
         <option ${c.fuente==='Argenprop'?'selected':''}>Argenprop</option>
         <option ${c.fuente==='Mercado Libre'?'selected':''}>Mercado Libre</option>
+        <option ${c.fuente==='Reciclaprop'?'selected':''}>Reciclaprop</option>
         <option value="Real" ${c.fuente==='Real'?'selected':''}>Operación real</option>
         <option ${c.fuente==='Otro'?'selected':''}>Otro</option>
       </select>
@@ -1931,7 +1932,7 @@ function datosDeTextoPdf(t){
   d.texto=limpio+(disp?'\nDisposición: '+disp:'');
   return d;
 }
-const FUENTE_DE={zonaprop:'ZonaProp',argenprop:'Argenprop',mercadolibre:'Mercado Libre'};
+const FUENTE_DE={zonaprop:'ZonaProp',argenprop:'Argenprop',mercadolibre:'Mercado Libre',reciclaprop:'Reciclaprop'};
 /* link de portal -> datos */
 async function leerAviso(url){
   const r=await fetch(API_FICHAS+'/aviso?url='+encodeURIComponent(url));
