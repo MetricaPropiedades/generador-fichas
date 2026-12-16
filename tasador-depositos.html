@@ -148,6 +148,9 @@ body.ver-interno .det-ap{display:block;}
 .btn-ir-aviso:hover{background:var(--g);color:#1c1c1c;}
 /* ── fotos de la tasación: todas 4:3. La 1 va grande a la izquierda; las demás abajo de la descripción, 3 por fila ── */
 .d-subj-photo{float:right;width:var(--sw,80mm);height:var(--sh,60mm);margin:0 0 3mm 6mm;border-radius:3px;background:#eee center/cover no-repeat;cursor:pointer;}
+.foto-galeria-auto{clear:both;padding-top:3mm;}
+.auto-fila{display:flex;justify-content:center;}
+.auto-fila:last-child{margin-bottom:0!important;}
 .foto-galeria{clear:both;display:grid;grid-template-columns:repeat(3,1fr);gap:2.5mm;padding-top:3mm;}
 .foto-gal{aspect-ratio:var(--ga,4/3);border-radius:3px;background:#f5f5f5 center/cover no-repeat;cursor:pointer;}
 /* fotos de cada comparable en la barra: 3 por fila, ordenables */
@@ -371,14 +374,14 @@ body.ver-interno .det-ap{display:block;}
   <div class="field"><label>Tipo de tasación</label><div class="tog"><button id="st-alq" class="on" onclick="setSubjectTipo('Alquiler')">Alquiler</button><button id="st-vta" onclick="setSubjectTipo('Venta')">Venta</button></div></div>
   <div class="field"><label>Descripción</label><textarea id="s-desc" rows="3" placeholder="Breve descripción del inmueble..." oninput="renderPreview()"></textarea></div>
 
+  <div class="field"><label title="Vale para todas las fotos de la tasación (propiedad tasada y comparables)">Formato de las fotos</label>
+    <div class="tog" id="forma-fotos" title="Automático: cada foto en un marco de su forma (horizontales de a 2, verticales de a 3). Más grande y Cuadrada: todas con el mismo formato"><button data-forma="A" onclick="cambiarFormaFotos('A')">Automático</button><button data-forma="B" onclick="cambiarFormaFotos('B')">Más grande</button><button data-forma="C" onclick="cambiarFormaFotos('C')">Cuadrada</button></div>
+    <div class="field-hint">Tocá una foto de la tasación para elegir qué parte se ve, o «Ver foto entera» para que entre completa (lo que sobra queda gris).</div>
+  </div>
   <div class="field">
     <label>Foto del inmueble tasado</label>
     <label class="file-label">📷 Agregar foto(s)<input type="file" accept="image/*" multiple onchange="loadSubjectPhoto(this)"></label>
     <div class="sb-photos" id="sb-subject-photo"></div>
-  </div>
-  <div class="field"><label title="Vale para todas las fotos de la tasación (propiedad tasada y comparables)">Tamaño de las fotos</label>
-    <div class="tog" id="forma-fotos"><button data-forma="A" onclick="cambiarFormaFotos('A')">Como antes (4:3)</button><button data-forma="B" onclick="cambiarFormaFotos('B')">Más grande (5:4)</button><button data-forma="C" onclick="cambiarFormaFotos('C')">Cuadrada (1:1)</button></div>
-    <div class="field-hint">Tocá una foto de la tasación para elegir qué parte se ve, o «Ver foto entera» para que entre completa (lo que sobra queda gris).</div>
   </div>
 
   <h2>Mapa</h2>
@@ -575,8 +578,9 @@ function compressImage(file){
 let _cropper=null, _cropCb=null;
 
 /* todas las fotos de la tasación salen en recuadros 4:3: el encuadre usa esa forma y el broker elige qué parte se ve */
-let FORMA_FOTO=5/4, FORMA_KEY='B';
-/* tamaños de marco: A = como antes (4:3), B = más grande (5:4), C = cuadrada (1:1).
+let FORMA_FOTO=4/3, FORMA_KEY='A';
+/* formatos: A = automático (la principal 4:3 y las demás según la forma de cada foto), B = más grande (5:4), C = cuadrada (1:1).
+   El automático reemplazó al viejo "Como antes" (dic 2026) y es el de entrada.
    sw/sh = foto de la propiedad tasada, cw/ch = foto principal de cada comparable, ga = galerías y miniaturas */
 const FORMAS_FOTO={A:{r:4/3,sw:'80mm',sh:'60mm',cw:'72mm',ch:'54mm',ga:'4/3'},
   B:{r:5/4,sw:'86mm',sh:'68.8mm',cw:'78mm',ch:'62.4mm',ga:'5/4'},
@@ -596,7 +600,75 @@ async function recorteCentrado(src,forma){
   const W=Math.min(1600,Math.round(w)),H=Math.round(W/forma),c=document.createElement('canvas');c.width=W;c.height=H;
   c.getContext('2d').drawImage(im,(im.naturalWidth-w)/2,(im.naturalHeight-h)/2,w,h,0,0,W,H);return c.toDataURL('image/jpeg',0.85);
 }
-/* aplica el tamaño (medidas de los marcos y botón marcado). Las tasaciones viejas no lo tienen: se abren con 4:3 */
+/* ── Formato automático: el mismo acomodo que la ficha de la App de búsquedas (armarFilas en buscador/static/ficha.js) ──
+   Horizontales de a 2 por fila, al final las verticales de a 3, y las que sobran en filas mezcladas a la misma altura
+   para que no queden huecos. fh/fv = forma del marco horizontal y vertical; gap = separación (con unidad). */
+function armarFilas(h,v){
+  h=h.slice();v=v.slice();const filas=[];
+  const sumar=(veces,nh,nv)=>{for(let i=0;i<veces;i++)filas.push({h:h.splice(0,nh),v:v.splice(0,nv)});};
+  const impar=h.length%2,resto=v.length%3;let mezcla=[];
+  if(impar&&resto===1)mezcla=[[1,1]];
+  else if(impar&&resto===2)mezcla=[[1,2]];
+  else if(impar&&h.length>=3&&v.length>=3)mezcla=[[1,1],[1,1],[1,1]];
+  else if(impar&&v.length>=3)mezcla=[[1,3]];
+  else if(!impar&&resto===2&&h.length>=2)mezcla=[[1,1],[1,1]];
+  else if(!impar&&resto===1&&h.length>=2)mezcla=v.length>=4?[[1,2],[1,2]]:[[2,1]];
+  const enMezcla=mezcla.reduce((s,m)=>s+m[0],0);
+  sumar((h.length-enMezcla-(mezcla.length?0:impar))/2,2,0);
+  if(!mezcla.length&&impar)sumar(1,1,0);
+  mezcla.forEach(m=>sumar(1,m[0],m[1]));
+  while(v.length)sumar(1,0,3);
+  return filas;
+}
+function filasAutoHtml(h,v,fh,fv,gap,dibujar){
+  return armarFilas(h,v).map(f=>{
+    /* una fila que no se completa no se estira: queda centrada, con las fotos del tamaño de siempre */
+    const n=f.h.length+f.v.length,cupo=f.h.length?(f.v.length?0:2):3,suelta=cupo&&n<cupo;
+    const est=r=>(suelta?'flex:0 0 calc((100% - '+gap+' * '+(cupo-1)+') / '+cupo+');':'flex:'+r.toFixed(4)+' 1 0;min-width:0;')+'aspect-ratio:'+r.toFixed(4)+';';
+    return '<div class="auto-fila" style="gap:'+gap+';margin-bottom:'+gap+'">'+f.h.map(p=>dibujar(p,est(fh))).join('')+f.v.map(p=>dibujar(p,est(fv))).join('')+'</div>';
+  }).join('');
+}
+/* ancho/alto de cada foto: hace falta para saber si va en un marco horizontal o vertical */
+const _razones=new Map(),_midiendo=new Set();
+function claveFoto(s){return s.length+':'+s.substr(s.length>>1,90);}
+function razonDe(s){return _razones.get(claveFoto(s))||0;}
+async function medirFotos(srcs){
+  const pend=srcs.filter(s=>!razonDe(s)&&!_midiendo.has(claveFoto(s)));if(!pend.length)return;
+  pend.forEach(s=>_midiendo.add(claveFoto(s)));
+  await Promise.all(pend.map(async s=>{let r=4/3;try{const im=await cargarImg(s);r=im.naturalWidth/im.naturalHeight;}catch(e){}_razones.set(claveFoto(s),r);_midiendo.delete(claveFoto(s));}));
+  renderPreview();
+}
+/* forma del marco de la foto i (0 = principal) según su original */
+function formaMarco(i,im){
+  if(FORMA_KEY!=='A')return FORMA_FOTO;
+  return i>0&&im.naturalWidth/im.naturalHeight<0.95?3/4:4/3;
+}
+/* tasaciones guardadas antes del automático: lo que ya entra bien queda como estaba; se rehacen desde la original solo
+   las que estaban cuadradas y las verticales que estaban cortadas en apaisado */
+async function adaptarAAutomatico(vieja){
+  const suyos=comparables;
+  const arreglar=async arr=>{let hubo=false;for(const [i,p] of arr.entries()){
+    if(!p.photo||!p.photoOrig||p.photo===p.photoOrig)continue;
+    try{
+      const orig=await cargarImg(p.photoOrig),ve=await cargarImg(p.photo),f=formaMarco(i,orig);
+      if(vieja!=='C'&&!(f<1&&ve.naturalWidth/ve.naturalHeight>=0.95))continue;
+      p.photo=await recorteCentrado(p.photoOrig,f);hubo=true;
+    }catch(e){}
+  }return hubo;};
+  const vigente=()=>comparables===suyos&&FORMA_KEY==='A';let algo=false;
+  if(await arreglar(subjectPhotos)){if(!vigente())return;algo=true;renderSubjectPhotoSb();}
+  for(const c of suyos){const a=fotosComp(c);if(await arreglar(a)){if(!vigente())return;ponerFotosComp(c,a);renderCompPhotoSb(c);algo=true;}}
+  if(algo)renderPreview();
+}
+/* el marco de la principal es apaisado: si el aviso arranca con una vertical, va la primera horizontal */
+async function principalHorizontal(fotos){
+  for(const [i,f] of fotos.entries()){
+    let im;try{im=await cargarImg(f);}catch(e){continue;}
+    if(im.naturalWidth/im.naturalHeight>=0.95)return i?[f,...fotos.slice(0,i),...fotos.slice(i+1)]:fotos;
+  }
+  return fotos;
+}
+/* aplica el formato (medidas de los marcos y botón marcado) */
 function usarFormaFotos(k){
   const f=FORMAS_FOTO[k]||FORMAS_FOTO.A;FORMA_KEY=FORMAS_FOTO[k]?k:'A';FORMA_FOTO=f.r;
   ['sw','sh','cw','ch','ga'].forEach(v=>document.documentElement.style.setProperty('--'+v,f[v]));
@@ -606,25 +678,26 @@ function usarFormaFotos(k){
 async function cambiarFormaFotos(k){
   if(k===FORMA_KEY)return;
   const hay=subjectPhotos.length||comparables.some(c=>fotosComp(c).length);
-  if(hay&&!confirm('Las fotos se van a reacomodar centradas en el marco nuevo. Después podés tocar cada una para elegir qué parte se ve o verla entera. ¿Seguir?'))return;
+  if(hay&&!confirm('Las fotos se van a reacomodar centradas en el formato nuevo. Después podés tocar cada una para elegir qué parte se ve o verla entera. ¿Seguir?'))return;
   usarFormaFotos(k);
-  for(const p of subjectPhotos)if(p&&(p.photoOrig||p.photo))p.photo=await recorteCentrado(p.photoOrig||p.photo,FORMA_FOTO);
-  for(const c of comparables){const a=fotosComp(c);for(const p of a)p.photo=await recorteCentrado(p.photoOrig||p.photo,FORMA_FOTO);ponerFotosComp(c,a);renderCompPhotoSb(c);}
+  const recortar=async(p,i)=>{const src=p.photoOrig||p.photo;p.photo=await recorteCentrado(src,formaMarco(i,await cargarImg(src)));};
+  for(const [i,p] of subjectPhotos.entries())if(p&&(p.photoOrig||p.photo))await recortar(p,i);
+  for(const c of comparables){const a=fotosComp(c);for(const [i,p] of a.entries())await recortar(p,i);ponerFotosComp(c,a);renderCompPhotoSb(c);}
   renderSubjectPhotoSb();renderPreview();if(typeof autoSave==='function')autoSave();
 }
 async function cropEntera(){
   if(!_cropper)return;const src=document.getElementById('crop-img').src,cb=_cropCb;
-  const r=await fotoEntera(src,FORMA_FOTO);closeCrop();if(cb)cb(r);
+  const r=await fotoEntera(src,_cropper.options.aspectRatio||FORMA_FOTO);closeCrop();if(cb)cb(r);
 }
-usarFormaFotos('B');
+usarFormaFotos('A');
 function encuadrarComparable(c,i){
   if(!c)return;i=i||0;
   const arr=fotosComp(c),p=arr[i];if(!p)return;
-  openCrop(p.photoOrig||p.photo,r=>{arr[i]={photo:r,photoOrig:p.photoOrig||p.photo};ponerFotosComp(c,arr);renderCompPhotoSb(c);renderPreview();},FORMA_FOTO);
+  openCrop(p.photoOrig||p.photo,r=>{arr[i]={photo:r,photoOrig:p.photoOrig||p.photo};ponerFotosComp(c,arr);renderCompPhotoSb(c);renderPreview();},im=>formaMarco(i,im));
 }
 function encuadrarSujeto(i){
   const p=subjectPhotos[i];if(!p)return;
-  openCrop(p.photoOrig||p.photo,r=>{subjectPhotos[i]={photo:r,photoOrig:p.photoOrig||p.photo};renderSubjectPhotoSb();renderPreview();},FORMA_FOTO);
+  openCrop(p.photoOrig||p.photo,r=>{subjectPhotos[i]={photo:r,photoOrig:p.photoOrig||p.photo};renderSubjectPhotoSb();renderPreview();},im=>formaMarco(i,im));
 }
 /* clic en una foto de la hoja: abre su encuadre */
 document.addEventListener('click',e=>{
@@ -651,6 +724,7 @@ function openCrop(src,callback,forma){
   area.innerHTML='<img id="crop-img">';
   const img=document.getElementById('crop-img');
   img.onload=()=>{
+    if(typeof forma==='function')forma=forma(img);   /* la forma del marco depende de la foto */
     /* si el recuadro taparía casi toda la foto no se puede mover: arranca más chico, centrado, para poder correrlo */
     const r=img.naturalWidth/img.naturalHeight,llena=!forma||Math.min(r,forma)/Math.max(r,forma)>0.9;
     _cropper=new Cropper(img,{viewMode:forma?0:1,autoCropArea:llena?0.8:1,rotatable:false,scalable:false,aspectRatio:forma||NaN});
@@ -1581,6 +1655,12 @@ function rHeader(nombre,fecha){
 /* fotos 2 en adelante: abajo de la descripción, 3 por fila */
 function galeriaFotos(fotos,enc){
   if(!fotos.length)return'';
+  if(FORMA_KEY==='A'){
+    medirFotos(fotos.map(p=>p.photo));
+    const items=fotos.map((p,i)=>({p,i})),vert=x=>{const r=razonDe(x.p.photo);return r>0&&r<0.95;};
+    return'<div class="foto-galeria-auto">'+filasAutoHtml(items.filter(x=>!vert(x)),items.filter(vert),4/3,3/4,'2.5mm',(x,est)=>
+      '<div class="foto-gal" data-enc="'+enc(x.i)+'" title="Clic para elegir qué parte de la foto se ve" style="'+est+'background-image:url(\''+x.p.photo+'\')"></div>')+'</div>';
+  }
   return'<div class="foto-galeria">'+fotos.map((p,i)=>'<div class="foto-gal" data-enc="'+enc(i)+'" title="Clic para elegir qué parte de la foto se ve" style="background-image:url(\''+p.photo+'\')"></div>').join('')+'</div>';
 }
 function rFotoPrincipalSujeto(){
@@ -2058,7 +2138,7 @@ async function importarDesde(origen,idEstado,aplicar){
     avisar('<span class="rueda"></span>Trayendo las fotos…');
     const fotos=[];
     for(const f of (d.fotos||[]).slice(0,60)){try{fotos.push(await fotoComoDato(f));}catch(e){}}
-    d.fotos=fotos;
+    d.fotos=typeof origen==='string'?await principalHorizontal(fotos):fotos;
     const msg=await aplicar(d);
     estadoEn(idEstado,msg||'Listo. Revisá y completá lo que falte.');
   }catch(e){avisar((e.message||'No se pudo leer')+'.',true);}
@@ -2186,11 +2266,11 @@ async function abrirTasacionPDF(file){
 // SAVE / LOAD JSON
 // ══════════════════════════════════════
 function getState(){
-  return{version:3,tipoInm,subject:{nombre:document.getElementById('s-nombre').value,fecha:document.getElementById('s-fecha').value,analista:document.getElementById('s-analista').value,desc:document.getElementById('s-desc').value,fund:document.getElementById('s-fund').value,frente:document.getElementById('s-frente').value,pb:document.getElementById('s-pb').value,ss:document.getElementById('s-ss').value,p1:document.getElementById('s-p1').value,ent:vL('s-ent'),pat:vL('s-pat'),caract:sujetoL(),subjectExtras:[...(subjectExtras||[])],photos:subjectPhotos.map(p=>({photo:p.photo,photoOrig:p.photoOrig})),mapPhoto,mapPhotoOrig},weights:{ss:vL('w-ss'),p1:vL('w-p1'),ent:vL('w-ent'),pat:vL('w-pat')},comparables:comparables.map(c=>({...c})),map:{showMap,geoCoords,capturedMapImg},fotoForma:FORMA_KEY};
+  return{version:3,tipoInm,subject:{nombre:document.getElementById('s-nombre').value,fecha:document.getElementById('s-fecha').value,analista:document.getElementById('s-analista').value,desc:document.getElementById('s-desc').value,fund:document.getElementById('s-fund').value,frente:document.getElementById('s-frente').value,pb:document.getElementById('s-pb').value,ss:document.getElementById('s-ss').value,p1:document.getElementById('s-p1').value,ent:vL('s-ent'),pat:vL('s-pat'),caract:sujetoL(),subjectExtras:[...(subjectExtras||[])],photos:subjectPhotos.map(p=>({photo:p.photo,photoOrig:p.photoOrig})),mapPhoto,mapPhotoOrig},weights:{ss:vL('w-ss'),p1:vL('w-p1'),ent:vL('w-ent'),pat:vL('w-pat')},comparables:comparables.map(c=>({...c})),map:{showMap,geoCoords,capturedMapImg},fotoForma:FORMA_KEY,fotoV:2};
 }
 function applyState(state){
   if(!state){return;} // apply any version
-  usarFormaFotos(state.fotoForma||(Object.keys(state).length?'A':'B'));   /* nueva (vacía) = 5:4; vieja sin el dato = 4:3 */
+  usarFormaFotos(state.fotoV===2?state.fotoForma:'A');   /* fotoV 2 = guardada con el automático ya existente: se respeta lo elegido */
   setTipoInm(state.tipoInm||'Local',true);
   const s=state.subject||{};
   document.getElementById('s-nombre').value=s.nombre||'';
@@ -2233,6 +2313,7 @@ function applyState(state){
   capturedMapImg=null; // siempre mostrar mapa interactivo al cargar (no imagen congelada)
   renderSidebar();renderPreview();
   renderSubjectPhotoSb();renderMapPhotoSb();
+  if(state.fotoV!==2&&(subjectPhotos.length||comparables.length))adaptarAAutomatico(state.fotoForma);
   if(showMap){const st=document.getElementById('map-status');if(st)st.textContent='Mapa restaurado';setTimeout(()=>initMapFromCache(),300);}
 }
 async function saveJSON(){
